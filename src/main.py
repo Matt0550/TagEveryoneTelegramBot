@@ -108,6 +108,17 @@ def set_sentry_context(func):
     return wrapper
 
 
+def has_left_group(member) -> bool:
+    """Check if a chat member is no longer in the group or has deleted their account."""
+    if member.status in (ChatMemberStatus.LEFT, ChatMemberStatus.BANNED):
+        return True
+    # Restricted users can be in the group or not
+    if member.status == ChatMemberStatus.RESTRICTED and not member.is_member:
+        return True
+    # Telegram returns an empty name for deleted accounts
+    return not member.user.first_name
+
+
 def cooldown(seconds):
     def decorator(func):
         # Create a dictionary to store the last time the user used the command
@@ -492,6 +503,10 @@ async def everyoneMessage(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 for user in data:
                     try:
                         member = await update.message.chat.get_member(int(user[0]))
+                        if has_left_group(member):
+                            db.deleteData(group_id, user[0])
+                            logger.info("[DATABASE] Deleted user %s from database for group %s: no longer in the group" % (user[0], group_id))
+                            continue
                         # update with recent username
                         if member.user.username != None:
                             db.updateUserUsername(user[0], member.user.username)
@@ -658,6 +673,10 @@ async def getList(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     # Append to members list the username of the member
                     try:
                         member = await update.message.chat.get_member(int(i[0]))
+                        if has_left_group(member):
+                            db.deleteData(group_id, i[0])
+                            logger.info("[DATABASE] Deleted user %s from database for group %s: no longer in the group" % (i[0], group_id))
+                            continue
 
                         username = member.user.username if member.user.username != None else member.user.full_name
                         members.append(username)
